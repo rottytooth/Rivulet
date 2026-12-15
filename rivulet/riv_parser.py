@@ -321,6 +321,42 @@ class Parser:
         starts = self.__find_strand_starts(glyph)
         for s in starts:
             self.__interpret_strand(glyph, s, s)
+
+        # A horizontal break between top and bottom vs. 
+        # a vertical one
+        # the bottom strand is only looked for here.
+        for s in [s for s in starts if s["type"] == "question_marker"]:
+            end = s["cells"][-1]
+            before = s["cells"][-2] if len(s["cells"]) > 1 else s
+            if end["symbol"] == "╶" and end["x"] > before["x"]:
+                dirtn = "right"
+            elif end["symbol"] == "╴" and end["x"] < before["x"]:
+                dirtn = "left"
+            else:
+                # no gap: e.g. running into the ╶ of a hook extension (╶╮)
+                continue
+            s["horizontal_break"] = True
+            following = self.__get_neighbor(end["x"], end["y"], dirtn, glyph)
+            if following != "─":
+                raise RivuletSyntaxError(f"A question strand ending horizontally at {end['x']}, {end['y']} must be followed by a ─ to begin its second strand")
+            symbol = [l for l in self.lexicon if end["symbol"] in l["symbol"]][0]
+            second = {
+                "symbol": symbol["symbol"],
+                "name": symbol["name"],
+                "x": end["x"],
+                "y": end["y"],
+                "dir": dirtn,
+                "pos": "start",
+                "type": "question_marker",
+                "action": None,
+                "value": None,
+                "vert_value": None,
+                "subtype": None,
+                "horizontal_start": True
+            }
+            self.__interpret_strand(glyph, second, second)
+            starts.append(second)
+
         return starts
 
 
@@ -481,10 +517,11 @@ class Parser:
                 sorted_tokens.append(token)
 
             # Question Markers are to be run last
-            # read in vertical order
+            # read in vertical order (a second strand that begins
+            # horizontally always follows its top strand)
             for idx, token in \
                 enumerate([t for t in sorted(glyph["tokens"], \
-                key=lambda x: x['y']) if t["type"] == "question_marker"]):
+                key=lambda x: (x.get('horizontal_start', False), x['y'])) if t["type"] == "question_marker"]):
 
                 if idx == 0:
                     token["subtype"] = "first"
@@ -492,6 +529,13 @@ class Parser:
                     order += 1
                     sorted_tokens.append(token)
                     first_qm = token
+
+                    # The end of the top strand chooses the test: vertical vs horizontal
+                    if token.get("horizontal_break"):
+                        token["test"] = "nonzero"
+                    else:
+                        token["test"] = "positive"
+
                     if token["x"] < token["end_x"]:
                         token["position"] = "right"
                         token["block_type"] = "while"

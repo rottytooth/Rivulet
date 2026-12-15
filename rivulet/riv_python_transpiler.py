@@ -19,9 +19,13 @@ class PythonTranspiler:
         for token in glyph["tokens"]:
             if token["type"] == "question_marker":
                 a(f"block_type = {token["block_type"]}")
-                test = "<= 0"
+                nonzero = token["test"] == "nonzero"
+                test = "== 0" if nonzero else "<= 0"
                 if token["applies_to"] == "list":
-                    a(f"if (list{token['ref_list']}) has x: x {test}: roll back")
+                    if nonzero:
+                        a(f"if (list{token['ref_list']}) is empty or all x == 0: roll back")
+                    else:
+                        a(f"if (list{token['ref_list']}) is empty, all x == 0, or has x < 0: roll back")
                 else:
                     a(f"if {token['ref_cell']} {test}: roll back")
             elif token["action"] and "command" in token["action"]:
