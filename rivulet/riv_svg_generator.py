@@ -108,9 +108,12 @@ class SvgGenerator:
                     for c in token["action"]["cells"]:
                         prev_dir = self._process_cell(c, d, prev_dir, False, widths)
                 if "second" in token and token["second"] is not None:
-                    d.append(svg.M((token["second"]["x"] + x_off) * self.p.cell_width, (token["second"]["y"] + y_off) * self.p.cell_height))
+                    if token["second"].get("horizontal_start"):
+                        prev_dir = token["second"]["dir"]
+                    else:
+                        d.append(svg.M((token["second"]["x"] + x_off) * self.p.cell_width, (token["second"]["y"] + y_off) * self.p.cell_height))
 
-                    prev_dir = self._process_cell(token["second"], d, prev_dir, True, widths)
+                        prev_dir = self._process_cell(token["second"], d, prev_dir, True, widths)
                     for c in token["second"]["cells"]:
                         prev_dir = self._process_cell(c, d, prev_dir, False, widths)
                 glyph_widths.append(max(widths))

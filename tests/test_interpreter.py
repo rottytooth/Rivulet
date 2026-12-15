@@ -624,3 +624,160 @@ def test_list2list_append_action(capsys):
 
     # all of list1 should be appended to list2
     assert st[2] == [8, 1, 2, 3]
+
+# The end of the top question strand picks the test:
+# a vertical break is > 0, a horizontal break is != 0
+
+if_cell2_negative_positive_test = """
+ 1 ╵╰──╮ ───┐
+ 2    ─╯  ╰─╯╷
+
+ 1 ╵╵ ╰─
+ 2   ╭─╮ ╭─╮ ╷
+ 3   │ │ │ │ │
+ 5   │ │ ╷ ╰─╯
+ 7     ╰─╯   ╷
+"""
+def test_if_cell2_negative_positive_test():
+    "negative cell, > 0 test (vertical break): rolls back"
+    int = Interpreter()
+    st = []
+
+    def callback(state):
+        nonlocal st
+        st = state
+
+    int.interpret_program(str(if_cell2_negative_positive_test), False, None, callback)
+
+    assert st[2] == [-1]
+    # reverted to previous state
+    assert st[1] == [0]
+
+if_cell2_negative_nonzero_test = """
+ 1 ╵╰──╮ ───┐
+ 2    ─╯  ╰─╯╷
+
+ 1 ╵╵ ╰─
+ 2         ╷
+ 3         │
+ 5     ╭───╯
+ 7     ╰─╶───╮
+11           │  ╷
+"""
+def test_if_cell2_negative_nonzero_test():
+    "negative cell, != 0 test (horizontal break, going right): succeeds"
+    int = Interpreter()
+    st = []
+
+    def callback(state):
+        nonlocal st
+        st = state
+
+    int.interpret_program(str(if_cell2_negative_nonzero_test), False, None, callback)
+
+    assert st[2] == [-1]
+    # no rollback
+    assert st[1] == [1]
+
+if_cell2_negative_nonzero_test_left = """
+ 1 ╵╰──╮ ───┐
+ 2    ─╯  ╰─╯╷
+
+ 1 ╵╵ ╰─
+ 2         ╷
+ 3         │
+ 5    ╭──╴─╯
+ 7    │       ╷
+"""
+def test_if_cell2_negative_nonzero_test_left():
+    "negative cell, != 0 test (horizontal break, going left): succeeds"
+    int = Interpreter()
+    st = []
+
+    def callback(state):
+        nonlocal st
+        st = state
+
+    int.interpret_program(str(if_cell2_negative_nonzero_test_left), False, None, callback)
+
+    assert st[2] == [-1]
+    # no rollback
+    assert st[1] == [1]
+
+if_cell2_zero_nonzero_test = """
+ 1 ╵╰──╮ ──┐ ──┐
+ 2    ─╯ ╰─╯ ╰─╯╷
+
+ 1 ╵╵ ╰─
+ 2         ╷
+ 3         │
+ 5     ╭───╯
+ 7     ╰─╶───╮
+11           │  ╷
+"""
+def test_if_cell2_zero_nonzero_test():
+    "zero cell, != 0 test (horizontal break): rolls back"
+    int = Interpreter()
+    st = []
+
+    def callback(state):
+        nonlocal st
+        st = state
+
+    int.interpret_program(str(if_cell2_zero_nonzero_test), False, None, callback)
+
+    assert st[2] == [0, 0]
+    # reverted to previous state
+    assert st[1] == [0]
+
+if_list2_pos_and_neg_nonzero_test = """
+ 1 ╵╰──╮  ─┐ ───┐
+ 2    ─╯ ╰─╯  ╰─╯╷
+
+ 1 ╵╵ ╰─
+ 2         ╷
+ 3         │
+ 5     ╭───╯
+ 7     ╰─╶────
+11              ╷
+"""
+def test_if_list2_pos_and_neg_nonzero_test():
+    "positive and negative in list, != 0 test (horizontal break): succeeds"
+    int = Interpreter()
+    st = []
+
+    def callback(state):
+        nonlocal st
+        st = state
+
+    int.interpret_program(str(if_list2_pos_and_neg_nonzero_test), False, None, callback)
+
+    assert st[2] == [1, -1]
+    # no rollback
+    assert st[1] == [1]
+
+if_list2_zeroes_nonzero_test = """
+ 1 ╵╰──╮ ──┐ ──┐
+ 2    ─╯ ╰─╯ ╰─╯╷
+
+ 1 ╵╵ ╰─
+ 2         ╷
+ 3         │
+ 5     ╭───╯
+ 7     ╰─╶────
+11              ╷
+"""
+def test_if_list2_zeroes_nonzero_test():
+    "all zeroes in list, != 0 test (horizontal break): rolls back"
+    int = Interpreter()
+    st = []
+
+    def callback(state):
+        nonlocal st
+        st = state
+
+    int.interpret_program(str(if_list2_zeroes_nonzero_test), False, None, callback)
+
+    assert st[2] == [0, 0]
+    # reverted to previous state
+    assert st[1] == [0]

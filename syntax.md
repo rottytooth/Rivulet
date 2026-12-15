@@ -276,10 +276,17 @@ Question strands, read only by their beginning vs end, can move back and forth t
 | Right | Horizontal | While | List
 | Right | Vertical | While | Cell
 
+The break between the two strands chooses the test. The top strand ends at a gap and the bottom strand picks up on the other side of it, running the same way:
+
+| Break | Looks like | Test |
+| --- | --- | --- |
+| Vertical | `│` above `╷`, the bottom strand continuing down | `> 0` |
+| Horizontal | `─╶─` (or `─╴─` going left), the bottom strand continuing sideways | `!= 0` |
+
 ### Question for List vs Cell
 
-If testing a cell, a zero or negative value will be considered `failed` and initiate a rollback. Any positive value succeeds.
+If testing a cell with `>0`, a zero or negative value will be considered `failed` and initiate a rollback. Any positive value succeeds. There is also an `!= 0` option (the horizontal break between top and botom strand), where only zero fails.*
 
 Testing a list is more complex. Lists can contain zeroes that are not anticipated or explicitly added by the programmer. Zeroes are placeholders, often used in the place of `null`, which does not exist in Rivulet. A list is implied to contain an infinite number of zeroes following its last value; they are simply not followed if they were not expliticly added and don't have explicit values after them.
 
-A test on a list will return `failed` and rollback if it is entirely empty or only populated by zeroes. If a list has any negative values, it will also trigger a rollback. In any other condition, it returns `succeeded`.
+A test on a list will return `failed` and rollback if it is entirely empty or doesn't meet its condition(`>0` or `!=0`) In any other condition, it returns `succeeded`.

@@ -353,18 +353,22 @@ class Interpreter:
 
         succeeds = False
 
+        # "positive" (> 0) or "nonzero" (!= 0), set by the end of the top question strand
+        nonzero = token["test"] == "nonzero"
+
         if token["applies_to"] == "cell":
             if len(state[token["ref_cell"][0]]) <= token["ref_cell"][1]:
                 succeeds = False
             else:
-                succeeds = state[token["ref_cell"][0]][token["ref_cell"][1]] > 0
+                value = state[token["ref_cell"][0]][token["ref_cell"][1]]
+                succeeds = value != 0 if nonzero else value > 0
         elif token["applies_to"] == "list":
             if len(state[token["ref_list"]]) == 0:
                 succeeds = False
             elif all(i == 0 for i in state[token["ref_list"]]):
                 succeeds = False
             else:
-                succeeds = not any(i < 0 for i in state[token["ref_list"]])
+                succeeds = nonzero or not any(i < 0 for i in state[token["ref_list"]])
         else:
             raise RivuletSyntaxError("Could not determine what question marker applies to")
 

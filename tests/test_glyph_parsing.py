@@ -5,6 +5,7 @@ Test glyph full parsing
 import copy
 import pytest
 from rivulet.riv_parser import Parser
+from rivulet.riv_exceptions import RivuletSyntaxError
 
 glyph_with_one_list = """
 ╵╰──╮╰─╮╰─╮╰─╮
@@ -458,3 +459,103 @@ def test_level_3_detection():
     parser = Parser()
     block = parser.parse_program(str(level_3_glyph))[0]
     assert block["level"] == 3
+
+# Question strand test: the end of the top strand picks > 0 (vertical break) or != 0 (horizontal break)
+
+question_strand_top_vertical = """
+╵╵ ╰─
+  ╭─╮ ╭─╮ ╷
+  │ │ │ │ │
+  │ │ ╷ ╰─╯
+    ╰─╯   ╷
+"""
+def test_question_strand_top_vertical_is_positive():
+    parser = Parser()
+    block = parser.parse_program(str(question_strand_top_vertical))[0]
+    qm = [t for t in block["tokens"] if t["type"] == "question_marker"][0]
+    assert qm["test"] == "positive"
+    assert qm["applies_to"] == "cell"
+
+question_strand_horizontal_right = """
+╵╵ ╰─
+        ╷
+        │
+    ╭───╯
+    ╰─╶───╮
+          │  ╷
+"""
+def test_question_strand_horizontal_right_is_nonzero():
+    "top strand ends going right with a break (─╶), bottom strand continues right"
+    parser = Parser()
+    block = parser.parse_program(str(question_strand_horizontal_right))[0]
+    qms = [t for t in block["tokens"] if t["type"] == "question_marker"]
+    assert len(qms) == 1
+    qm = qms[0]
+    assert qm["test"] == "nonzero"
+    assert qm["applies_to"] == "cell"
+    assert qm["block_type"] == "if"
+    assert qm["ref_cell"] == [2, 0]
+    assert (qm["second"]["x"], qm["second"]["y"], qm["second"]["dir"]) == (6, 4, "right")
+
+question_strand_horizontal_left = """
+╵╵ ╰─
+        ╷
+        │
+   ╭──╴─╯
+   │       ╷
+"""
+def test_question_strand_horizontal_left_is_nonzero():
+    "top strand ends going left with a break (╴─), bottom strand continues left"
+    parser = Parser()
+    block = parser.parse_program(str(question_strand_horizontal_left))[0]
+    qm = [t for t in block["tokens"] if t["type"] == "question_marker"][0]
+    assert qm["test"] == "nonzero"
+    assert qm["applies_to"] == "cell"
+    assert qm["block_type"] == "if"
+    assert (qm["second"]["x"], qm["second"]["y"], qm["second"]["dir"]) == (6, 3, "left")
+
+question_strand_horizontal_list = """
+╵╵ ╰─
+        ╷
+        │
+    ╭───╯
+    ╰─╶────
+             ╷
+"""
+def test_question_strand_horizontal_list():
+    "the bottom strand's end still picks cell vs list"
+    parser = Parser()
+    block = parser.parse_program(str(question_strand_horizontal_list))[0]
+    qm = [t for t in block["tokens"] if t["type"] == "question_marker"][0]
+    assert qm["test"] == "nonzero"
+    assert qm["applies_to"] == "list"
+    assert qm["ref_list"] == 2
+
+question_strand_horizontal_while = """
+╵╵ ╰─
+  ╷
+  │
+  ╰──╶──╮
+        │ ╷
+"""
+def test_question_strand_horizontal_while():
+    "top strand ending right of where it began is still a while"
+    parser = Parser()
+    block = parser.parse_program(str(question_strand_horizontal_while))[0]
+    qm = [t for t in block["tokens"] if t["type"] == "question_marker"][0]
+    assert qm["test"] == "nonzero"
+    assert qm["block_type"] == "while"
+
+question_strand_horizontal_no_second = """
+╵╵ ╰─
+        ╷
+        │
+    ╭───╯
+    ╰─╶
+          ╷
+"""
+def test_question_strand_horizontal_without_second():
+    "a top strand ending on ╶ must be followed by ─ to begin the bottom strand"
+    parser = Parser()
+    with pytest.raises(RivuletSyntaxError):
+        parser.parse_program(str(question_strand_horizontal_no_second))
