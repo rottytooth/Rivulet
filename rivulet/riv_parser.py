@@ -615,6 +615,7 @@ class Parser:
         # turn into a grid
         program = [list(ln) for ln in program.splitlines()]
 
+        full_program = program
         program = self.__remove_blank_lines(program)
         glyph_locs = self.__locate_glyphs(program)
 
@@ -623,12 +624,25 @@ class Parser:
 
         glyphs = self.__prepare_glyphs_for_lexing(glyph_locs, program)
 
+        # Where each glyph's upper left falls in the source (zero-based). Adding
+        # a strand cell's x and y gives that character's column and row.
+        first_row = 0 if program[0] is full_program[0] else 1
+        for idx, (glyph, loc) in enumerate(zip(glyphs, glyph_locs)):
+            glyph["id"] = idx
+            glyph["source"] = {
+                "x": loc["start"]["x"] - loc["level"] + 1,
+                "y": loc["start"]["y"] + first_row
+            }
+
         # now that we know the size of the largest glyph, we calculate
         # the primes for the whole program
         self.__load_primes(glyphs)
 
         for glyph in glyphs:
             glyph["tokens"] = self.__lex_glyph(glyph["glyph"])
+            # set before __parse_glyphs nests action and second question strands
+            for idx, token in enumerate(glyph["tokens"]):
+                token["id"] = f"g{glyph['id']}-s{idx}"
 
         # re-arranges and decorates the tokens for each glyph in place
         self.__parse_glyphs(glyphs)
