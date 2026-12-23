@@ -120,6 +120,7 @@ class SvgGenerator:
 
                 elements.append(
                     svg.Path(
+                        id=token["id"],
                         d=d,
                         fill="none",
                         stroke=self.p.color_set[idx % len(self.p.color_set)],

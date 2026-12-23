@@ -339,7 +339,8 @@ In our Fibonacci program, we're using `list3` for the loop comparison:
 list3[1] = list2[1] // get current Fib #
 list3[2] = list3[0] // copy our test value
 list3[2] -= list3[1] // subtract current Fib # from our test
-block_type = whileif [3, 2] <= 0: roll back
+block_type = while
+if [3, 2] <= 0: roll back
 ```
 The second and third lines both write to `list3[2]`, so we need to begin a new glyph there. Here is a basic glyph and its pseudo-code for line 3:
 
