@@ -223,7 +223,7 @@ def test_pop_append_value_strand(ending):
     with pytest.raises(RivuletSyntaxError, match="needs a reference strand"):
         _final_state(program)
 
-@pytest.mark.parametrize("number, is_prime", [(4, 0), (5, 1), (9, 0), (11, 1), (15, 0), (23, 1)])
+@pytest.mark.parametrize("number, is_prime", [(-2, 0), (0, 0), (1, 0), (2, 1), (3, 1), (4, 0), (5, 1), (9, 0), (11, 1), (15, 0), (23, 1)])
 def test_prime_tester(number, is_prime):
     "Prime tester example"
     program = Path(__file__).parent.parent / "programs" / "primeTester.riv"
