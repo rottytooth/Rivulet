@@ -142,7 +142,7 @@ The action strands each have a value of 4, which corresponds to exponentiation_a
 | -1 | subtraction assignment | |
 | 2 | multiplication assignment | |
 | -2 | division assignment | |
-| 3 | pop / pop_and_append | Removes from source list. With a list indicator, it pops from the assignee  |
+| 3 | pop / pop_and_append | Removes from source list. With a list indicator, it pops from the assignee. List 2 List moves the whole source list, leaving it empty. pop_and_append needs a Reference Strand |
 | -3 | addition_assignment | only for list indicators. Used when an action strand is needed
 | 4 | exponentiation assignment | raise to power of supplied argument" |
 | -4 | root assignment | take root at power of supplied argument |

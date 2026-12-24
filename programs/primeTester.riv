@@ -29,9 +29,9 @@ Run with input parameter for number to test, such as -i [11]
  7  ╶╯ │   ╭╴ │  │ │
 11   ╭╴│   │  ╰╴ ╰─┘
 13   │ └─╮ │
-17   │   │ │
-19   │   ╰─╯
-23   ╷              ╷
+17   ╷   │ │
+19       ╰─╯
+23                  ╷
 
 
  1 ╵╵╰───╮

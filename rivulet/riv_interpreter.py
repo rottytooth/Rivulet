@@ -233,12 +233,11 @@ class Interpreter:
 
                 # find item to apply to
                 if list2list:
-                    # special case for pop/append
+                    # special case for pop/append: moves everything, leaving the source empty
                     if token["action"]["command"] == "pop_and_append":
-                        if len(state[token["ref_cell"][0]]) == 0:
-                            state[token["list"]].append(0)
-                        else:
-                            state[token["list"]].append(state[token["ref_cell"][0]].pop(-1))
+                        # emptied first, in case both are the same list
+                        state[token["ref_cell"][0]] = []
+                        state[token["list"]].extend(source)
                     elif token["action"]["command"] == "append":
                         state[token["list"]].extend(state[token["ref_cell"][0]])
                         # ref_cell[0] is the source list

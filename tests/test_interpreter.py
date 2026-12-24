@@ -5,6 +5,7 @@ Test glyph full parsing
 import copy
 import pytest
 import re
+from pathlib import Path
 from rivulet.riv_interpreter import Interpreter
 from rivulet.riv_exceptions import RivuletSyntaxError
 
@@ -173,6 +174,60 @@ def test_pop_append_basic():
     # second time, the 2 should be moved from list1 to list2
     assert st[1][1] == [-9, 14]
     assert st[1][2] == [2]
+
+pop_append_list2list = """
+ 1 ╵╰───╮
+ 2    ╴─╯
+ 3  ╭╴
+ 5  │
+ 7  │
+11  │
+13  ╷       ╷
+"""
+
+pop_append_same_list = """
+ 1 ╵  ╭──╮
+ 2  ╰─╯  ╷
+ 3  ╭╴
+ 5  │
+ 7  │
+11  │
+13  ╷       ╷
+"""
+
+def _final_state(program, start_state=None):
+    states = []
+    Interpreter().interpret_program(program, False, start_state, states.append)
+    return states[-1]
+
+def test_pop_append_list2list():
+    "The whole of list2 moves to list1, in order"
+    state = _final_state(pop_append_list2list, [4, 5, 6])
+    assert state[1] == [4, 5, 6]
+    assert state[2] == []
+
+def test_pop_append_list2list_empty_source():
+    "An empty list has nothing to move"
+    state = _final_state(pop_append_list2list)
+    assert state[1] == []
+    assert state[2] == []
+
+def test_pop_append_list2list_same_list():
+    "A list moved to itself keeps its cells"
+    assert _final_state(pop_append_same_list, [4, 5])[2] == [4, 5]
+
+@pytest.mark.parametrize("ending", ["╷ ", "╰─"]) # list2list, list
+def test_pop_append_value_strand(ending):
+    "A value strand has no cell to pop"
+    program = pop_append_list2list.replace("╴─╯", " ─╯").replace("13  ╷ ", f"13  {ending}")
+    with pytest.raises(RivuletSyntaxError, match="needs a reference strand"):
+        _final_state(program)
+
+@pytest.mark.parametrize("number, is_prime", [(4, 0), (5, 1), (9, 0), (11, 1), (15, 0), (23, 1)])
+def test_prime_tester(number, is_prime):
+    "Prime tester example"
+    program = Path(__file__).parent.parent / "programs" / "primeTester.riv"
+    assert _final_state(program.read_text(encoding="utf-8"), [number])[1] == [is_prime]
 
 fibonacci1 = """
  1 ╵──╮───╮╭─    ╵╵╭────────╮

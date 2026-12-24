@@ -602,6 +602,8 @@ class Parser:
                         datanode["action"] = actiontoken
                         datanode["action"]["command_note"] = actiontoken["command"]["note"]
                         datanode["action"]["command"] = actiontoken["command"]["name"]
+                        if datanode["action"]["command"] == "pop_and_append" and datanode["subtype"] == "value":
+                            raise RivuletSyntaxError(f"pop_and_append needs a reference strand: the strand at {datanode['x']}, {datanode['y']} is a value, with no cell to pop [glyph {g}]")
             for token in sorted_tokens:
                 if token["subtype"] == "first":
                     if "second" not in token:
