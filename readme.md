@@ -54,7 +54,9 @@ Fibonacci 1 | Fibonacci 2 | Fibonacci 4
 
 | :warning: WARNING          |
 |:---------------------------|
-| **Status: Version 0.6** This is a mostly-working interpreter, and a tool to generate svg files of source code. The command list will likely need to expand for usability. **If you don't see a test for it, it might not be stable. This includes many of the list and list2list actions and some pseudo-code generation for questions or actions** |
+| **Status: Version 0.7** This is a mostly-working interpreter, and a tool to generate svg files of source code. The command list will likely need to expand for usability. **If you don't see a test for it, it might not be stable.** |
+
+NOTE: list and list2list actions are significantly more stable since the 0.6.0 release.
 
 ## Get Started
 
