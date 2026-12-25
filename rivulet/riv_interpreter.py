@@ -7,6 +7,7 @@ from argparse import ArgumentParser
 from enum import Enum
 
 from rivulet.riv_exceptions import RivuletSyntaxError
+from rivulet.riv_observer import Observer
 from rivulet.riv_parser import Parser
 from rivulet.riv_python_transpiler import PythonTranspiler
 from rivulet.riv_svg_generator import SvgGenerator
@@ -34,6 +35,7 @@ class Interpreter:
         self.outfile = None
         self.verbose = False
         self.debug = None
+        self.observer = Observer()
         self.output = Interpreter.OutputOption.none
 
 
@@ -48,14 +50,16 @@ class Interpreter:
         return self.interpret_program(program, verbose, inp)
 
 
-    def interpret_program(self, program:str, verbose:bool, start_state = None, debug = None):
+    def interpret_program(self, program:str, verbose:bool, start_state = None, debug = None, observer = None):
         """Interpret a Rivulet program passed by text
         
         program: program text as string
         verbose: flag
         debug: callback function called in the processing of each glyph
+        observer: a riv_observer.Observer, told about each strand as it runs
         """
         self.verbose = verbose
+        self.observer = observer or Observer()
 
         parser = Parser()
 
@@ -165,21 +169,37 @@ class Interpreter:
 
     def __interpret_block(self, parse_tree, state, debug = False):
 
+        self.observer.block_started(parse_tree, False)
         rollback_state = copy.deepcopy(state)
+        next_glyph = 0
 
-        for g in parse_tree:
+        # Each repeat of the block runs inside the iteration that asked for it, which goes on from its next glyph once the repeat is over. These are those waiting, kept in a list as a long loop would be too deep to recurse.
+        waiting = []
+
+        while True:
+            if next_glyph == len(parse_tree):
+                self.observer.block_ended(parse_tree, bool(waiting))
+                if not waiting:
+                    return state
+                next_glyph, rollback_state = waiting.pop()
+                continue
+
+            g = parse_tree[next_glyph]
+            next_glyph += 1
             if isinstance(g, list):
                 state = self.__interpret_block(g, state, debug)
-            else:
-                action = self.__interpret_glyph(g, state, debug)
-                if action == self.Action.rollback:
-                    state = copy.deepcopy(rollback_state)
-                    return state # a rollback also exits the block
-                if action == self.Action.cont:
-                    continue
-                if action == self.Action.repeat:
-                    state = self.__interpret_block(parse_tree, state, debug)
-        return state
+                continue
+
+            action = self.__interpret_glyph(g, state, debug)
+            if action == self.Action.rollback:
+                state = copy.deepcopy(rollback_state)
+                self.observer.rolled_back(g, state)
+                next_glyph = len(parse_tree) # a rollback also exits the block
+            elif action == self.Action.repeat:
+                waiting.append((next_glyph, rollback_state))
+                self.observer.block_started(parse_tree, True)
+                rollback_state = copy.deepcopy(state)
+                next_glyph = 0
 
 
     def __interpret_glyph(self, glyph, state, debug = False) -> Action:
@@ -187,8 +207,11 @@ class Interpreter:
         retval = self.Action.cont
 
         for token in glyph["tokens"]:
+            self.observer.strand_started(glyph, token)
+            succeeds = None
             if token["type"] == "question_marker":
                 retval = self.__resolve_question(token, state)
+                succeeds = retval != self.Action.rollback
             else: # is a value or a ref marker
 
                 # if the cell is not in the list, initialize it to zero
@@ -265,6 +288,8 @@ class Interpreter:
                         state[token["list"]][i] = self.__resolve_cmd(token, state[token["list"]][i], source)
                 else:
                     state[token["list"]][token["assign_to_cell"]] = self.__resolve_cmd(token, state[token["list"]][token["assign_to_cell"]], source)
+
+            self.observer.strand_ended(glyph, token, state, succeeds)
 
         if debug:
             debug(copy.deepcopy(state))

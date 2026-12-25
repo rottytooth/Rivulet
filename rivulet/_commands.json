@@ -9,7 +9,7 @@
     },
     "1": {
         "name": "insert",
-        "note": "inserts value after indicated cell (applied immediately)",
+        "note": "inserts value before indicated cell (applied immediately)",
         "list": {
             "name": "append",
             "note": "appends value to list"}    
@@ -22,7 +22,7 @@
         "note": "multiply by supplied argument"},
     "-2": 
         {"name": "division_assignment",
-        "note": "add/subtract, similar to the default addition_assignment"},
+        "note": "divide by supplied argument"},
     "3": {
         "name": "pop",
         "note": "addition_assignment. for ref, also remove cell from ref_list",
@@ -44,10 +44,10 @@
         "note": "take root at power of supplied argument"},
     "5": 
         {"name": "mod_assignment",
-        "note": "modulus against supplied argument"},
+        "note": "modulus of cell value against supplied argument"},
     "-5": 
         {"name": "reverse_mod_assignment",
-        "note": "modulus against supplied argument"},
+        "note": "modulus of supplied argument against cell value"},
     "6":
         {"name": "reverse_subtraction_assignment",
         "note": "subtract from supplied argument"},

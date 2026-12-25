@@ -8,6 +8,7 @@ import re
 from pathlib import Path
 from rivulet.riv_interpreter import Interpreter
 from rivulet.riv_exceptions import RivuletSyntaxError
+from rivulet.riv_observer import Observer
 
 def test_treeify_1_3_3():
     set_one = [
@@ -222,6 +223,34 @@ def test_pop_append_value_strand(ending):
     program = pop_append_list2list.replace("╴─╯", " ─╯").replace("13  ╷ ", f"13  {ending}")
     with pytest.raises(RivuletSyntaxError, match="needs a reference strand"):
         _final_state(program)
+
+list2list_value = """
+ 1 ╵╰──
+ 2
+ 3  ╭╴
+ 5  │
+ 7  │
+11  ╷  ╷
+"""
+
+def test_list2list_value_strand():
+    "A value strand has no list to read from, whichever the command"
+    with pytest.raises(RivuletSyntaxError, match="list to list action needs a reference strand"):
+        _final_state(list2list_value)
+
+negative_three_list = """
+ 1 ╵    ╰──
+ 2  ──╮
+ 3    │ ╭╴
+ 5    │ │
+ 7    ╰─╯ ╷
+"""
+
+def test_negative_three_only_applies_to_lists():
+    "-3 adds to each cell of a list, and has no reading for a single cell"
+    assert _final_state(negative_three_list)[1] == [2]
+    with pytest.raises(RivuletSyntaxError, match="Command -3 only applies to lists"):
+        _final_state(negative_three_list.replace("──╮", ""))
 
 @pytest.mark.parametrize("number, is_prime", [(-2, 0), (0, 0), (1, 0), (2, 1), (3, 1), (4, 0), (5, 1), (9, 0), (11, 1), (15, 0), (23, 1)])
 def test_prime_tester(number, is_prime):
@@ -653,8 +682,7 @@ def test_error_for_double_hooked():
     except RivuletSyntaxError as err:
         e = str(err)
 
-    assert "End glyph at" in e
-    assert "has no corresponding Start" in e
+    assert "The end marker has no corresponding start marker" in e
 
 list2list_append_action = """
  1 ╵╰─ ╰── ╰───
@@ -836,3 +864,85 @@ def test_if_list2_zeroes_nonzero_test():
     assert st[2] == [0, 0]
     # reverted to previous state
     assert st[1] == [0]
+
+
+class RecordingObserver(Observer):
+    "Writes down what it is told, with the state as it was then"
+    def __init__(self):
+        self.events = []
+
+    def block_started(self, block, is_repeat):
+        self.events.append(("block started", is_repeat))
+
+    def block_ended(self, block, is_repeat):
+        self.events.append(("block ended", is_repeat))
+
+    def strand_started(self, glyph, token):
+        self.events.append(("strand started", token["id"]))
+
+    def strand_ended(self, glyph, token, state, succeeds):
+        self.events.append(("strand ended", token["id"], succeeds, copy.deepcopy(state)))
+
+    def rolled_back(self, glyph, state):
+        self.events.append(("rolled back", glyph["id"], copy.deepcopy(state)))
+
+def _observe(program):
+    "What an observer is told, and the state that the program ends with"
+    observer = RecordingObserver()
+    states = []
+    Interpreter().interpret_program(program, False, None, states.append, observer)
+    return observer.events, states[-1]
+
+def test_long_loop():
+    "A loop that repeats more often than Python can recurse"
+    class Impatient(RecordingObserver):
+        def block_started(self, block, is_repeat):
+            super().block_started(block, is_repeat)
+            if len(self.events) > 50_000:
+                raise StopIteration
+
+    observer = Impatient()
+    with pytest.raises(StopIteration):
+        Interpreter().interpret_program(endless_loop, False, None, lambda state: None, observer)
+    assert observer.events.count(("block started", True)) > 5_000
+
+endless_loop = """
+ 1 ╵ ╷ ╰───
+ 2   ╰─╮
+ 3     ╷
+ 5     │       ╷
+"""
+
+def test_observer_rollback():
+    "A question that fails is answered in the state it tests, which is then undone"
+    events, final_state = _observe(if_list2_zeroes_nonzero_test)
+
+    answer = next(e for e in events if e[0] == "strand ended" and e[2] is not None)
+    assert answer[2] is False
+
+    # the inner block starts and ends inside the program's own
+    blocks = [e for e in events if e[0].startswith("block")]
+    assert blocks == [("block started", False), ("block started", False), ("block ended", False), ("block ended", False)]
+
+    rollback = events.index(("rolled back", 1, final_state))
+    assert events[rollback - 1] == answer
+    assert events[rollback + 1] == ("block ended", False)
+
+def test_observer_loop():
+    "Every repeat of a loop starts and ends, and only the last is rolled back"
+    events, final_state = _observe(fibonacci1)
+
+    answers = [e[2] for e in events if e[0] == "strand ended" and e[2] is not None]
+    assert answers == [True] * (len(answers) - 1) + [False]
+    assert events.count(("block started", True)) == len(answers) - 1
+    assert events.count(("block ended", True)) == len(answers) - 1
+    assert len([e for e in events if e[0] == "rolled back"]) == 1
+
+    # each strand ends before another starts
+    strands = [e for e in events if e[0].startswith("strand")]
+    for started, ended in zip(strands[::2], strands[1::2]):
+        assert (started[0], ended[0]) == ("strand started", "strand ended")
+        assert started[1] == ended[1]
+
+    last = [e for e in events if e[0] in ("strand ended", "rolled back")][-1]
+    assert last[-1] == final_state
