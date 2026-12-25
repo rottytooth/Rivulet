@@ -31,7 +31,7 @@ Rivulet commands are written with these signs. Some re-use characters in a way t
 
 ## Glyphs
 
-Glyphs begin with markers: ╵ in the upper left and end with ╷ at the bottom right. They must not have a vertically-oriented character directly above or below them, or they'll be confused for strands. Any text outside of glyph markers is ignored.
+Glyphs begin with markers: ╵ in the upper left and end with ╷ at the bottom right. They must not have a vertically-oriented character directly above or below them, or they'll be confused for strands. Any other text outside of glyph markers is ignored, but every strand must be entirely inside them: one that is cut off by a marker, or outside every glyph, is a syntax error.
 
 The level of the glyph is marked by how many ╵s appear at the beginning of the glyph. Levels tell where glyphs fall within larger blocks of code.
 
@@ -142,7 +142,7 @@ The action strands each have a value of 4, which corresponds to exponentiation_a
 | -1 | subtraction assignment | |
 | 2 | multiplication assignment | |
 | -2 | division assignment | |
-| 3 | pop / pop_and_append | Removes from source list. With a list indicator, it pops from the assignee  |
+| 3 | pop / pop_and_append | Removes from source list. With a list indicator, it pops from the assignee. List 2 List moves the whole source list, leaving it empty. pop_and_append needs a Reference Strand |
 | -3 | addition_assignment | only for list indicators. Used when an action strand is needed
 | 4 | exponentiation assignment | raise to power of supplied argument" |
 | -4 | root assignment | take root at power of supplied argument |
@@ -240,7 +240,7 @@ listX[2] = listY[2]
 listX.append(listY[36])
 (for however many elements listY is longer than listX)
 ```
-This can apply to any type of Action Strand, not just simple assignments. These take the list version of the action.
+This can apply to any type of Action Strand, not just simple assignments. These take the list version of the action. The data strand it applies to must be a Reference Strand, as a Value Strand has no list to read from.
 
 *Example:*
 ```

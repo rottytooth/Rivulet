@@ -35,7 +35,7 @@ def test_hooks_both_ends():
     with pytest.raises(RivuletSyntaxError) as err:
         lexr.parse_program(gl)
 
-    assert "char 3, 2" in str(err.value)
+    assert "Glyph 1, line 1: The strand has a hook at both ends" in str(err.value)
 
 bad_start = """
 ╵
@@ -52,8 +52,8 @@ def test_bad_start():
     with pytest.raises(RivuletSyntaxError) as err:
         lexr.parse_program(gl)
 
-    assert "corresponding Start" in str(err.value)
-    assert "5, 4" in str(err.value)
+    assert "Line 6 of the file: The end marker has no corresponding start marker" in str(err.value)
+    assert err.value.position == (5, 5)
 
 orphan_question_strand = """
 ╵╶╮ ╷ 
@@ -68,8 +68,8 @@ def test_orphan_question_strand():
         lexr.parse_program(gl)
 
     assert "without a second" in str(err.value)
-    assert "glyph 0" in str(err.value)
-    assert "4, 0" in str(err.value)
+    assert "Glyph 1, line 1" in str(err.value)
+    assert err.value.position == (1, 4)
 
 double_hooked = """
  1  ╶╮

@@ -2,8 +2,10 @@ import copy
 import json
 import math
 import rivulet
+from contextlib import contextmanager
 from pathlib import Path
-from rivulet.riv_exceptions import InternalError, RivuletSyntaxError
+from rivulet.riv_exceptions import InternalError, RivuletError, RivuletSyntaxError, RivuletWarning
+from rivulet.riv_tracer import trace_lines
 # pylint: disable=locally-disabled, fixme, line-too-long
 
 
@@ -12,6 +14,17 @@ def _chars_in_list(list1, list2):
     for val in list1:
         retset += [i for i in range(len(list2)) if list2[i] == val]
     return retset
+
+@contextmanager
+def _errors_at(strand):
+    "Give errors raised within the position of a strand, unless they already have one"
+    try:
+        yield
+    except RivuletError as e:
+        if e.position is None:
+            e.position = (strand["y"], strand["x"])
+            e.strand_type = strand["type"]
+        raise
 
 OPPOSITE_DIR = {
     "up": "down",
@@ -37,6 +50,7 @@ class Parser:
                     r["dir"] = [r["dir"]]
 
         self.primes = []
+        self.warnings = [] # RivuletWarnings about the program last parsed
 
 
     def get_symbol_by_name(self, name:str):
@@ -180,13 +194,13 @@ class Parser:
 
         # symbol is the metadata, pulled from the lexicon, for curr's character
         if curr == None:
-            raise RivuletSyntaxError(f"Unexpected end of strand at {prev['x']}, {prev['y']} heading direction {prev['dir']}")
+            raise RivuletSyntaxError(f"The strand stops at a corner on line {self.primes[prev['y']]}. It must end on a straight line or a location marker")
         symbol = [l for l in self.lexicon if curr['symbol'] in l['symbol']]
 
         if not symbol or len(symbol) == 0:
             if curr['symbol'] == ' ':
-                raise InternalError(f"Blank space found at {curr['x']},{curr['y']}")
-            raise InternalError(f"No symbol found for {curr['symbol']}")
+                raise RivuletSyntaxError(f"The strand stops at a corner on line {self.primes[prev['y']]}. It must end on a straight line or a location marker")
+            raise RivuletSyntaxError(f"The strand runs into {curr['symbol']} on line {self.primes[curr['y']]}, which is not a Rivulet sign")
         if len(symbol) > 1:
             raise InternalError(f"More than one symbol found for {curr['symbol']}")
 
@@ -255,7 +269,7 @@ class Parser:
             self.__interpret_strand(glyph, curr, start)
             return
 
-        raise RivuletSyntaxError(f"No valid reading found for char {curr['x']}, {curr['y']}")
+        raise RivuletSyntaxError(f"The strand can't be read past the {curr['symbol']} on line {self.primes[curr['y']]}")
 
 
     def __mark_end(self, start, curr, next_dir, prev, readings):
@@ -283,9 +297,7 @@ class Parser:
             if start['type'] == "action":
                 start["subtype"] = "list2list"
                 start["applies_to"] = "list"
-                start["command"] = copy.deepcopy(self.command_map[str(start["vert_value"])])
-                if "list" in start['command']:
-                    start['command'] = start['command']['list']
+                self.__set_command(start, for_list=True)
         else:
 
             # DATA or ACTION to a val:
@@ -295,37 +307,51 @@ class Parser:
                 start["vert_value"] = None
             if start['type'] == "action":
                 start["value"] = None
-                if not str(start["vert_value"]) in self.command_map:
-                    raise RivuletSyntaxError(f"Command not found for {start['vert_value']}")
-                start["command"] = copy.deepcopy(self.command_map[str(start["vert_value"])])
-                if next_dir in ("right", "left"):
-                    start['subtype'] = "list"
-                    if "list" in start['command']:
-                        start['command'] = start['command']['list']
-                else:
-                    start['subtype'] = "element"
-
-        # at this point, we've either used the list version or not, and can get rid of the additional reading
-
-        if "command" in start and "list" in start["command"]:
-            del start["command"]["list"]
+                start['subtype'] = "list" if next_dir in ("right", "left") else "element"
+                self.__set_command(start, for_list=start['subtype'] == "list")
 
 
-    def __lex_glyph(self, glyph):
-        "Returns collection of strands with their interpretations"
+    def __set_command(self, action, for_list):
+        "Look up the command for an action strand's value, in its list version if there is one and it applies to a list"
+        if action["vert_value"] is None:
+            raise RivuletSyntaxError("The action strand is too short to have a command")
+        value = str(action["vert_value"])
+        if value not in self.command_map:
+            raise RivuletSyntaxError(f"There is no command {value} for an action strand")
+
+        command = copy.deepcopy(self.command_map[value])
+        list_command = command.pop("list", None)
+        if for_list and list_command:
+            command = list_command
+        if not command:
+            raise RivuletSyntaxError(f"Command {value} only applies to lists, but this action strand applies to a single cell")
+        action["command"] = command
+
+
+    def __lex_glyph(self, glyph, errors=None):
+        "Returns collection of strands with their interpretations. Adds an error for each that has none, or raises the first if there is no list for them."
+        raises = errors is None
+        errors = [] if raises else errors
+
         #FIXME: should ensure that starts and ends are cleared OR TAKE PARAM
 
         # make glyph rectangular
         glyph = [ln + [' '] * (max([len(i) for i in glyph]) - len(ln)) for ln in glyph]
 
         starts = self.__find_strand_starts(glyph)
+        unreadable = []
         for s in starts:
-            self.__interpret_strand(glyph, s, s)
+            try:
+                with _errors_at(s):
+                    self.__interpret_strand(glyph, s, s)
+            except RivuletError as e:
+                errors.append(e)
+                unreadable.append(s)
 
         # A horizontal break between top and bottom vs. 
         # a vertical one
         # the bottom strand is only looked for here.
-        for s in [s for s in starts if s["type"] == "question_marker"]:
+        for s in [s for s in starts if s["type"] == "question_marker" and s not in unreadable]:
             end = s["cells"][-1]
             before = s["cells"][-2] if len(s["cells"]) > 1 else s
             if end["symbol"] == "╶" and end["x"] > before["x"]:
@@ -338,7 +364,8 @@ class Parser:
             s["horizontal_break"] = True
             following = self.__get_neighbor(end["x"], end["y"], dirtn, glyph)
             if following != "─":
-                raise RivuletSyntaxError(f"A question strand ending horizontally at {end['x']}, {end['y']} must be followed by a ─ to begin its second strand")
+                errors.append(RivuletSyntaxError("A question strand that ends horizontally must be followed by a ─ to begin its second strand", s))
+                continue
             symbol = [l for l in self.lexicon if end["symbol"] in l["symbol"]][0]
             second = {
                 "symbol": symbol["symbol"],
@@ -354,9 +381,15 @@ class Parser:
                 "subtype": None,
                 "horizontal_start": True
             }
-            self.__interpret_strand(glyph, second, second)
+            try:
+                with _errors_at(second):
+                    self.__interpret_strand(glyph, second, second)
+            except RivuletError as e:
+                errors.append(e)
             starts.append(second)
 
+        if raises and errors:
+            raise errors[0]
         return starts
 
 
@@ -390,7 +423,7 @@ class Parser:
                     possible_starts.append(s)
 
             if not possible_starts:
-                raise RivuletSyntaxError(f"End glyph at {e['x']}, {e['y']} has no corresponding Start")
+                raise RivuletSyntaxError("The end marker has no corresponding start marker", e)
 
             # get the cloest start for that end
             closest_start = min(possible_starts, key=lambda s: math.dist([s["x"], s["y"]], [e["x"], e["y"]]))
@@ -404,7 +437,7 @@ class Parser:
 
         if len(starts) > 0:
             s = starts[0]
-            raise RivuletSyntaxError(f"Start glyph at {s['x']}, {s['y']} has no matching end")
+            raise RivuletSyntaxError("The start marker has no matching end marker", s)
 
         return sorted(matches, key=lambda x: (x["start"]['y'], x["start"]['x']))
 
@@ -461,9 +494,9 @@ class Parser:
 
     def __remove_blank_lines(self, program):
         "Clear blank lines from top and bottom of a multi-line string"
-        if program[0] == [] or set(program[0]) == {' '}:
+        if program and (program[0] == [] or set(program[0]) == {' '}):
             program = program[1:]
-        if program[-1] == [] or set(program[-1]) == {' '}:
+        if program and (program[-1] == [] or set(program[-1]) == {' '}):
             program = program[:-1]
         return program
 
@@ -486,10 +519,10 @@ class Parser:
         return block_tree
 
 
-    def __parse_glyphs(self, glyphs):
-        "Arrange Strands in order to be run and fill out with what they assign to, what is tested, etc"
+    def __parse_glyphs(self, glyphs, errors):
+        "Arrange Strands in order to be run and fill out with what they assign to, what is tested, etc. Adds any errors to the list, or raises those it can't go on from."
 
-        for g, glyph in enumerate(glyphs):
+        for glyph in glyphs:
             order = 0
             count_per_list = {}
 
@@ -545,12 +578,12 @@ class Parser:
                 elif idx == 1:
                     token["subtype"] = "second"
                     if first_qm["end_x"] != token["x"] or first_qm["end_y"] != token["y"]:
-                        raise RivuletSyntaxError(f"A second question marker must begin just below where the first ends [glyph {g}]")
+                        raise RivuletSyntaxError("A second question marker must begin just below where the first ends", token)
                     first_qm["second"] = token
 
                     last_marker_type = [x for x in self.lexicon if token["cells"][-1]["symbol"] in x["symbol"]]
                     if len(last_marker_type) == 0:
-                        raise RivuletSyntaxError("Could not determine end of second question marker in a set")
+                        raise RivuletSyntaxError("Could not determine end of second question marker in a set", token)
                     last_marker_type = last_marker_type[0]
                     first_qm["end_pos"] = last_marker_type["name"]
                     if first_qm["end_pos"] == "horizontal":
@@ -560,7 +593,7 @@ class Parser:
                     else:
                         first_qm["applies_to"] = "cell"
                 else:
-                    raise RivuletSyntaxError(f"Invalid number of question markers: only 0 or 2 are allowed in a glyph [glyph {g}]")
+                    raise RivuletSyntaxError("Invalid number of question markers: only 0 or 2 are allowed in a glyph", token)
 
                 # get ref cell (or list) for the question marker
                 ref = [t for t in sorted_tokens if t["y"] == token["y"] and t["x"] < token["x"]]
@@ -570,7 +603,7 @@ class Parser:
                     token["ref_cell"] = [self.primes[token["y"]], 0]
                 else:
                     # the ref points to somewhere else in the list
-                    token["ref_cell"] = [self.primes[token["y"]], max(t["assign_to_cell"] for t in ref if t["x"] < token["x"] and "assign_to_cell" in t) + 1]
+                    token["ref_cell"] = [self.primes[token["y"]], max((t["assign_to_cell"] for t in ref if t["x"] < token["x"] and "assign_to_cell" in t), default=-1) + 1]
 
             # Ref markers determine their reference cells
             # Also do for question marker in case needed
@@ -581,11 +614,12 @@ class Parser:
                     token["ref_cell"] = [self.primes[token["end_y"]], 0]
                 else:
                     # the ref points to somewhere else in the list
-                    token["ref_cell"] = [self.primes[token["end_y"]], max(t["assign_to_cell"] for t in ref if t["x"] < token["end_x"] and "assign_to_cell" in t) + 1]
+                    token["ref_cell"] = [self.primes[token["end_y"]], max((t["assign_to_cell"] for t in ref if t["x"] < token["end_x"] and "assign_to_cell" in t), default=-1) + 1]
 
             # Action strands are added to their respective data strands
             # The top action strand for an x value goes to the top data strand for that x value
-            curr_x = 0
+            # Those with no data strand to go to are not run
+            curr_x = None
             x_count = 0
             for actiontoken in \
                 [t for t in sorted(glyph["tokens"], \
@@ -596,44 +630,226 @@ class Parser:
                 else:
                     x_count = 0
                     curr_x = int(actiontoken["x"])
-                for idx, datanode in enumerate([t for t in sorted_tokens \
-                    if t["type"] == "data" and t["x"] == actiontoken["x"]]):
+                datanodes = [t for t in sorted_tokens \
+                    if t["type"] == "data" and t["x"] == actiontoken["x"]]
+                if x_count >= len(datanodes):
+                    glyph["unused_actions"].append(actiontoken)
+                for idx, datanode in enumerate(datanodes):
                     if x_count == idx:
                         datanode["action"] = actiontoken
                         datanode["action"]["command_note"] = actiontoken["command"]["note"]
                         datanode["action"]["command"] = actiontoken["command"]["name"]
+                        if datanode["action"]["command"] == "pop_and_append" and datanode["subtype"] == "value":
+                            errors.append(RivuletSyntaxError("pop_and_append needs a reference strand: this one is a value, with no cell to pop", datanode))
+                        elif actiontoken["subtype"] == "list2list" and datanode["subtype"] == "value":
+                            errors.append(RivuletSyntaxError("A list to list action needs a reference strand: this one is a value, with no list to read from", datanode))
             for token in sorted_tokens:
                 if token["subtype"] == "first":
                     if "second" not in token:
-                        raise RivuletSyntaxError(f"Question marker without a second marker at [{token['x']}, {token['y']}] in glyph {g}")
+                        errors.append(RivuletSyntaxError("Question marker without a second marker", token))
             glyph['tokens'] = sorted_tokens
 
 
-    def parse_program(self, program):
-        "Parse a Rivulet program and return a list of commands"
+    def __check_places(self, program, glyphs):
+        """Check that every strand is inside a glyph, before any is read. What is outside would be ignored, and what is
+        left of a strand cut off at the edge of a glyph may mean something else.
+
+        Fills in the "lines" that are inside each glyph. Returns the errors, and the ids of glyphs with strands cut off.
+        """
+        errors = []
+        cut = set()
+        markers = set()
+        for glyph in glyphs:
+            glyph["lines"] = []
+            top, left, bottom, right = self.__edges(glyph)
+            markers.update((top, left + i) for i in range(glyph["level"]))
+            markers.add((bottom, right))
+
+        def is_inside(glyph, y, x):
+            top, left, bottom, right = self.__edges(glyph)
+            return top <= y <= bottom and left <= x <= right
+
+        for line in trace_lines(program):
+            if markers.issuperset(line):
+                continue
+
+            glyph = next((g for g in glyphs if any(is_inside(g, *place) for place in line)), None)
+            if glyph:
+                if all(is_inside(glyph, *place) for place in line):
+                    glyph["lines"].append(line)
+                    continue
+                _, _, bottom, right = self.__edges(glyph)
+                marker = "end" if any(y > bottom or x > right for y, x in line) else "start"
+                error = RivuletSyntaxError(f"The strand goes past the {marker} marker, and is cut off there")
+                error.position = next(place for place in line if is_inside(glyph, *place))
+                cut.add(glyph["id"])
+            else:
+                signs = {program[y][x] for y, x in line}
+                if len(line) == 1:
+                    continue # may well be part of a comment
+                if signs in ({"─"}, {"│"}):
+                    # not a strand, which has a hook or a half line
+                    error = RivuletWarning("The line is outside the glyph, so it is ignored")
+                else:
+                    error = RivuletSyntaxError("The strand is outside the glyph")
+                error.position = line[0]
+
+                # it goes by the glyph to its left, whose end marker is likely misplaced, or else the one to its right
+                y, x = line[0]
+                beside = [g for g in glyphs if self.__edges(g)[0] <= y <= self.__edges(g)[2]]
+                before = [g for g in beside if g["source"]["x"] < x]
+                glyph = max(before, key=lambda g: g["source"]["x"], default=None) \
+                    or min(beside, key=lambda g: g["source"]["x"], default=None)
+
+            if glyph:
+                top, left, _, _ = self.__edges(glyph)
+                error.position = (error.position[0] - top, error.position[1] - left)
+                error.locate(glyph, self.primes)
+            else:
+                error.message = error.message.replace("the glyph", "every glyph")
+                error.locate_in_file()
+            (self.warnings if isinstance(error, RivuletWarning) else errors).append(error)
+        return errors, cut
+
+
+    def __edges(self, glyph):
+        "The first row and column of a glyph in the source, and the last"
+        top, left = glyph["source"]["y"], glyph["source"]["x"]
+        rows, columns = glyph["end_loc"]
+        return top, left, top + rows - 1, left + columns - 1
+
+
+    def __read_glyph(self, glyph):
+        "Read the strands of a glyph in place. Returns the errors, with positions relative to the glyph."
+        errors = []
+        try:
+            tokens = self.__lex_glyph(glyph["glyph"], errors)
+            self.__warn_of_unread_lines(glyph, tokens)
+            if errors:
+                return self.__merge_errors(glyph, errors)
+
+            # set before __parse_glyphs nests action and second question strands
+            for idx, token in enumerate(tokens):
+                token["id"] = f"g{glyph['id']}-s{idx}"
+
+            # re-arranges and decorates the tokens for the glyph in place
+            glyph["tokens"] = tokens
+            self.__parse_glyphs([glyph], errors)
+        except RivuletError as e:
+            errors.append(e)
+        except Exception as e: # pylint: disable=broad-exception-caught
+            # one that can't be read in a way not checked for should not hide the errors in others
+            errors.append(InternalError(f"The glyph could not be read ({type(e).__name__}: {e})"))
+        return errors
+
+
+    def __merge_errors(self, glyph, errors):
+        "Leave one error for each line, which has two if it was read from both ends"
+        top, left, _, _ = self.__edges(glyph)
+        merged = {}
+        for e in errors:
+            place = (top + e.position[0], left + e.position[1])
+            line = next((i for i, line in enumerate(glyph["lines"]) if place in line), place)
+            if line not in merged:
+                merged[line] = e
+            elif "question_marker" not in (e.strand_type, merged[line].strand_type):
+                merged[line].message = "The strand has a hook at both ends. It must end on a straight line or a location marker"
+        return list(merged.values())
+
+
+    def __warn_of_unread_lines(self, glyph, tokens):
+        top, left, _, _ = self.__edges(glyph)
+        read = {(top + c["y"], left + c["x"]) for t in tokens for c in [t] + t["cells"] if c}
+        for line in glyph["lines"]:
+            if read.isdisjoint(line):
+                y, x = line[0]
+                warning = RivuletWarning("The line is ignored, as it does not begin as a strand does", {"y": y - top, "x": x - left})
+                warning.locate(glyph, self.primes)
+                self.warnings.append(warning)
+
+
+    def parse_program(self, program, errors=None):
+        """Parse a Rivulet program and return a list of commands
+
+        This finds the glyphs, then checks that every strand is inside one, then reads the strands of each glyph by
+        itself. A glyph with a strand cut off at its edge is not read, as what is left could mean anything.
+
+        errors: a list to add all errors to. Glyphs with errors then have no "tokens", and are not "is_read".
+            Without this, the first error is raised, with the others in it. Either way, one is raised if the glyphs
+            themselves can't be found.
+
+        Anything that is probably a mistake but does not stop the program is in self.warnings.
+        """
+        self.warnings = []
 
         # turn into a grid
         program = [list(ln) for ln in program.splitlines()]
 
+        full_program = program
         program = self.__remove_blank_lines(program)
-        glyph_locs = self.__locate_glyphs(program)
+        first_row = 0 if program and program[0] is full_program[0] else 1
+        try:
+            glyph_locs = self.__locate_glyphs(program)
+        except RivuletError as e:
+            e.locate_in_file(first_row)
+            raise
 
         if not glyph_locs:
             raise RivuletSyntaxError("No glyph found")
 
         glyphs = self.__prepare_glyphs_for_lexing(glyph_locs, program)
 
+        # Where each glyph's upper left falls in the source (zero-based). Adding
+        # a strand cell's x and y gives that character's column and row.
+        for idx, (glyph, loc) in enumerate(zip(glyphs, glyph_locs)):
+            glyph["id"] = idx
+            glyph["source"] = {
+                "x": loc["start"]["x"] - loc["level"] + 1,
+                "y": loc["start"]["y"] + first_row
+            }
+
         # now that we know the size of the largest glyph, we calculate
         # the primes for the whole program
         self.__load_primes(glyphs)
 
-        for glyph in glyphs:
-            glyph["tokens"] = self.__lex_glyph(glyph["glyph"])
+        found, cut = self.__check_places(full_program, glyphs)
 
-        # re-arranges and decorates the tokens for each glyph in place
-        self.__parse_glyphs(glyphs)
+        for glyph in glyphs:
+            glyph["tokens"] = []
+            glyph["unused_actions"] = []
+            glyph["is_read"] = False
+            if glyph["id"] in cut:
+                continue
+
+            errors_here = self.__read_glyph(glyph)
+            for e in errors_here:
+                if e.position is None:
+                    e.position = (0, glyph["level"] - 1) # the start marker
+                e.locate(glyph, self.primes)
+            found += errors_here
+            if errors_here:
+                glyph["tokens"] = []
+                glyph["unused_actions"] = []
+                continue
+
+            glyph["is_read"] = True
+            for action in glyph["unused_actions"]:
+                warning = RivuletWarning("The action strand does nothing. Its hook must be in the same column as the hook of a data strand that has no other action", action)
+                warning.locate(glyph, self.primes)
+                self.warnings.append(warning)
 
         for g in glyphs:
             g["list_size"] = len(g["glyph"])
+
+        def reading_order(e):
+            return (len(glyphs) if e.glyph is None else e.glyph, e.position)
+        found.sort(key=reading_order)
+        self.warnings.sort(key=reading_order)
+
+        if errors is not None:
+            errors += found
+        elif found:
+            found[0].others = found[1:]
+            raise found[0]
 
         return glyphs
